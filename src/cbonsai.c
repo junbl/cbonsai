@@ -109,6 +109,12 @@
 #define MSAW_DEADWOOD_SALT 0xBF58476D1CE4E5B9ULL
 
 
+#define TRUNK 220 // Trunk color
+#define BRANCH 221 // Branch color
+#define LEAF1 222  // Leaf color 1
+#define LEAF2 223  // Leaf color 2
+#define DEAD 224  // Deadwood (bleached)
+
 // ==========================================================================
 // TYPES  (hoisted: every struct/enum precedes all functions)
 // ==========================================================================
@@ -152,6 +158,9 @@ struct config {
 };
 
 struct ncursesObjects {
+	WINDOW* baseWin;
+	PANEL* basePanel;
+
 	WINDOW* treeWin;
 	WINDOW* messageBorderWin;
 	WINDOW* messageWin;
@@ -600,7 +609,7 @@ int loadFromFile(struct config *conf) {
 		conf->timeStep = secondsPerTick;
 		conf->live = 1;
 		conf->proceduralMode = 1;
-		conf->printTree = 0;
+		// conf->printTree = 0;
 		conf->infinite = 0;
 		conf->load = 1;
 	} else {
@@ -741,15 +750,15 @@ void drawPotRim(struct VirtualGrid *grid, int baseType, int trunk_x, int trunk_y
 
 		grid_put(grid, bx, by, ":", A_BOLD, 8);
 		for (int gx = bx + 1; gx < lo - 2; gx++)
-			grid_put(grid, gx, by, "_", A_BOLD, 23);
-		grid_put(grid, lo - 2, by, ".", A_BOLD, 20);
-		grid_put(grid, lo - 1, by, "/", A_BOLD, 20);
+			grid_put(grid, gx, by, "_", A_BOLD, LEAF2);
+		grid_put(grid, lo - 2, by, ".", A_BOLD, TRUNK);
+		grid_put(grid, lo - 1, by, "/", A_BOLD, TRUNK);
 		for (int gx = lo; gx <= hi; gx++)
-			grid_put(grid, gx, by, "~", A_BOLD, 20);
-		grid_put(grid, hi + 1, by, "\\", A_BOLD, 20);
-		grid_put(grid, hi + 2, by, ".", A_BOLD, 20);
+			grid_put(grid, gx, by, "~", A_BOLD, TRUNK);
+		grid_put(grid, hi + 1, by, "\\", A_BOLD, TRUNK);
+		grid_put(grid, hi + 2, by, ".", A_BOLD, TRUNK);
 		for (int gx = hi + 3; gx < bx + 30; gx++)
-			grid_put(grid, gx, by, "_", A_BOLD, 23);
+			grid_put(grid, gx, by, "_", A_BOLD, LEAF2);
 		grid_put(grid, bx + 30, by, ":", A_BOLD, 8);
 		break;
 	}
@@ -1186,6 +1195,33 @@ void clearMessage(struct ncursesObjects *objects) {
 	doupdate();
 }
 
+
+int round_to_color_cube(short c) {
+	short breakpoints[] = {0, 95, 135, 175, 215, 255};
+	for (int i=0; i<5; i++) {
+		short current_breakpoint = breakpoints[i];
+		short next_breakpoint = breakpoints[i+1];
+		if (c > current_breakpoint) {
+			if (next_breakpoint - c < next_breakpoint / 2) {
+				return i+1;
+			} else {
+				return i;
+			}
+		} else {
+			continue;
+		}
+	}
+}
+int color_index(short r, short g, short b) {
+	short r_idx = round_to_color_cube(r * 0.255);
+	short g_idx = round_to_color_cube(g * 0.255);
+	short b_idx = round_to_color_cube(b * 0.255);
+	printf("%hi: %hi\n", r, r_idx);
+	printf("%hi: %hi\n", g, g_idx);
+	printf("%hi: %hi\n", g, g_idx);
+	return 16 + 36 * r_idx + 6 * g_idx + b_idx;
+}
+
 void init(struct config *conf, struct ncursesObjects *objects) {
 	savetty();	// save terminal settings
 	initscr();	// init ncurses screen
@@ -1220,12 +1256,19 @@ void init(struct config *conf, struct ncursesObjects *objects) {
 		}
 
 		if (can_change_color() && COLORS >= 256) {
+			// printf("\033[31;1;4mHello\033[0m");
+			// printf("\033[32m=====================big color too");
+			// printf("\e[31m=====================big color");
+			
+      // -- cmd = 'echo -e "\\e[31mThis text is red\n\\033[0mthis isnt\n\\033[0mwhat is this\n\\033[3%himand this\n\\033[9%himthis too"',
+			// exit(2);
 			// Full 256-color terminal: define custom seasonal RGB colors
 			float blend_ratio;
 			enum Season season = resolve_season(conf, &blend_ratio);
 
 			struct ColorRGB current_colors = season_colors[season];
 			struct ColorRGB prev_colors = season_colors[(season + 4) % 5];
+
 
 			int r   = interpolate_color(current_colors.r,   prev_colors.r,   blend_ratio);
 			int g   = interpolate_color(current_colors.g,   prev_colors.g,   blend_ratio);
@@ -1234,17 +1277,26 @@ void init(struct config *conf, struct ncursesObjects *objects) {
 			int g_2 = interpolate_color(current_colors.g_2, prev_colors.g_2, blend_ratio);
 			int b_2 = interpolate_color(current_colors.b_2, prev_colors.b_2, blend_ratio);
 
-			init_color(16, 540, 270, 0);     // Lighter brown for trunk
-			init_color(17, 280, 140, 0);     // Darker brown for branches
-			init_color(18, r,   g,   b);     // Main leaf color
-			init_color(19, r_2, g_2, b_2);  // Darker leaf variant
-			init_color(25, 560, 510, 420);  // Weathered deadwood (jin/shari) — muted driftwood
 
-			init_pair(20, 16, bg);  // Trunk color
-			init_pair(21, 17, bg);  // Branch color
-			init_pair(22, 18, bg);  // Leaf color 1
-			init_pair(23, 19, bg);  // Leaf color 2
-			init_pair(24, 25, bg);  // Deadwood (bleached)
+			// int leaf1_color_idx = color_index(r, g, b);
+			// int leaf2_color_idx = color_index(r_2, g_2, b_2);
+			// if (leaf2_color_idx == leaf1_color_idx) {
+			// 	leaf2_color_idx -= 1;
+			// }
+			// printf("%d %d\n", leaf1_color_idx, leaf2_color_idx);
+			// exit(2);
+
+			init_color(130, 540, 270, 0);     // Lighter brown for trunk
+			init_color(94, 280, 140, 0);     // Darker brown for branches
+			init_color(218, r,   g,   b);     // Main leaf color
+			init_color(219, r_2, g_2, b_2);  // Darker leaf variant
+			init_color(231, 560, 510, 420);  // Weathered deadwood (jin/shari) — muted driftwood
+
+			init_pair(TRUNK, 130, bg);  // Trunk color
+			init_pair(BRANCH, 94, bg);  // Branch color
+			init_pair(LEAF1, 218, bg);  // Leaf color 1
+			init_pair(LEAF2, 219, bg);  // Leaf color 2
+			init_pair(DEAD, 231, bg);  // Deadwood (bleached)
 		} else {
 			// Limited terminal (cygwin, screen, linux console, ssh with basic TERM):
 			// fall back to the 8 standard colors, season-aware
@@ -1276,11 +1328,11 @@ void init(struct config *conf, struct ncursesObjects *objects) {
 					leaf_color_2 = COLOR_GREEN;
 					break;
 			}
-			init_pair(20, trunk_color,  bg);
-			init_pair(21, trunk_color,  bg);
-			init_pair(22, leaf_color_1, bg);
-			init_pair(23, leaf_color_2, bg);
-			init_pair(24, COLOR_WHITE,  bg);  // Deadwood (bleached -> white)
+			init_pair(TRUNK, trunk_color,  bg);
+			init_pair(BRANCH, trunk_color,  bg);
+			init_pair(LEAF1, leaf_color_1, bg);
+			init_pair(LEAF2, leaf_color_2, bg);
+			init_pair(DEAD, COLOR_WHITE,  bg);  // Deadwood (bleached -> white)
 		}
 	}
 	// else: no color support at all — pairs remain at defaults, tree renders in terminal's default color
@@ -1411,31 +1463,31 @@ struct ColorResult chooseColorResult(enum branchType type) {
 	switch(type) {
 	case trunk:
 		r = rand() % 6;
-		if (r < 3) { cr.attrs = A_BOLD; cr.color_pair = 20; }
-		else if (r < 5) { cr.color_pair = 20; }
-		else { cr.color_pair = 21; }
+		if (r < 3) { cr.attrs = A_BOLD; cr.color_pair = TRUNK; }
+		else if (r < 5) { cr.color_pair = TRUNK; }
+		else { cr.color_pair = BRANCH; }
 		break;
 
 	case shootLeft:
 	case shootRight:
 		r = rand() % 10;
-		if (r < 2) { cr.attrs = A_BOLD; cr.color_pair = 20; }
-		else if (r < 6) { cr.attrs = A_BOLD; cr.color_pair = 21; }
-		else { cr.color_pair = 21; }
+		if (r < 2) { cr.attrs = A_BOLD; cr.color_pair = TRUNK; }
+		else if (r < 6) { cr.attrs = A_BOLD; cr.color_pair = BRANCH; }
+		else { cr.color_pair = BRANCH; }
 		break;
 
 	case dying:
 		r = rand() % 6;
-		if (r < 3) { cr.color_pair = 22; }
-		else if (r < 5) { cr.attrs = A_BOLD; cr.color_pair = 22; }
-		else { cr.color_pair = 23; }
+		if (r < 3) { cr.color_pair = LEAF1; }
+		else if (r < 5) { cr.attrs = A_BOLD; cr.color_pair = LEAF2; }
+		else { cr.color_pair = LEAF2; }
 		break;
 
 	case dead:
 		r = rand() % 18;
-		if (r < 2) { cr.attrs = A_BOLD; cr.color_pair = 23; }
-		else if (r < 8) { cr.attrs = A_BOLD; cr.color_pair = 22; }
-		else { cr.color_pair = 22; }
+		if (r < 2) { cr.attrs = A_BOLD; cr.color_pair = LEAF2; }
+		else if (r < 8) { cr.attrs = A_BOLD; cr.color_pair = LEAF1; }
+		else { cr.color_pair = LEAF1; }
 		break;
 	}
 	return cr;
@@ -1904,14 +1956,14 @@ static void leafStepWalkers(struct config *conf, struct VirtualGrid *grid,
 			short lc = 0;
 			switch (type) {
 			case dying:
-				if (rand_r(&wk->seed) % 6 == 0) { lc = 22; }
-				else if (rand_r(&wk->seed) % 2 == 0) { la = A_BOLD; lc = 23; }
-				else { lc = 23; }
+				if (rand_r(&wk->seed) % 6 == 0) { lc = LEAF1; }
+				else if (rand_r(&wk->seed) % 2 == 0) { la = A_BOLD; lc = LEAF2; }
+				else { lc = LEAF2; }
 				break;
 			case dead:
-				if (rand_r(&wk->seed) % 7 == 0) { la = A_BOLD; lc = 22; }
-				else if (rand_r(&wk->seed) % 2 == 0) { la = A_BOLD; lc = 23; }
-				else { lc = 23; }
+				if (rand_r(&wk->seed) % 7 == 0) { la = A_BOLD; lc = LEAF1; }
+				else if (rand_r(&wk->seed) % 2 == 0) { la = A_BOLD; lc = LEAF2; }
+				else { lc = LEAF2; }
 				break;
 			default:
 				break;
@@ -2126,31 +2178,31 @@ struct ColorResult chooseColorResult_v2(enum branchType type, struct msaw *cosme
 	switch(type) {
 	case trunk:
 		r = mrand(cosmetic, 4);
-		if (r < 2) { cr.attrs = A_BOLD; cr.color_pair = 20; }
-		else if (r == 2) { cr.color_pair = 20; }
-		else { cr.color_pair = 21; }
+		if (r < 2) { cr.attrs = A_BOLD; cr.color_pair = TRUNK; }
+		else if (r == 2) { cr.color_pair = TRUNK; }
+		else { cr.color_pair = BRANCH; }
 		break;
 
 	case shootLeft:
 	case shootRight:
 		r = mrand(cosmetic, 10);
-		if (r < 2) { cr.attrs = A_BOLD; cr.color_pair = 20; }
-		else if (r < 6) { cr.attrs = A_BOLD; cr.color_pair = 21; }
-		else { cr.color_pair = 21; }
+		if (r < 2) { cr.attrs = A_BOLD; cr.color_pair = TRUNK; }
+		else if (r < 6) { cr.attrs = A_BOLD; cr.color_pair = BRANCH; }
+		else { cr.color_pair = BRANCH; }
 		break;
 
 	case dying:
 		r = mrand(cosmetic, 6);
-		if (r < 3) { cr.color_pair = 22; }
-		else if (r < 5) { cr.attrs = A_BOLD; cr.color_pair = 22; }
-		else { cr.color_pair = 23; }
+		if (r < 3) { cr.color_pair = LEAF1; }
+		else if (r < 5) { cr.attrs = A_BOLD; cr.color_pair = LEAF1; }
+		else { cr.color_pair = LEAF2; }
 		break;
 
 	case dead:
 		r = mrand(cosmetic, 18);
-		if (r < 2) { cr.attrs = A_BOLD; cr.color_pair = 23; }
-		else if (r < 8) { cr.attrs = A_BOLD; cr.color_pair = 22; }
-		else { cr.color_pair = 22; }
+		if (r < 2) { cr.attrs = A_BOLD; cr.color_pair = LEAF2; }
+		else if (r < 8) { cr.attrs = A_BOLD; cr.color_pair = LEAF1; }
+		else { cr.color_pair = LEAF1; }
 		break;
 	}
 	return cr;
@@ -2675,7 +2727,7 @@ void updateBranch_v2(struct config *conf, struct VirtualGrid *skeleton,
 					   :                     "|/";
 		strcpy(branchStr, tg);
 		cr.attrs = 0;   // no bold: keeps the dead wood muted rather than bright
-		cr.color_pair = (mrand(cosmetic, 4) == 0) ? 21 : 24;
+		cr.color_pair = (mrand(cosmetic, 4) == 0) ? BRANCH : DEAD;
 	}
 
 	// grab wide character from branchStr
@@ -2776,14 +2828,14 @@ static void leafStep_v2(struct config *conf, struct VirtualGrid *grid,
 			short lc = 0;
 			switch (type) {
 			case dying:
-				if (mrand(&wk->rng, 6) == 0) { lc = 22; }
-				else if (mrand(&wk->rng, 2) == 0) { la = A_BOLD; lc = 23; }
-				else { lc = 23; }
+				if (mrand(&wk->rng, 6) == 0) { lc = LEAF1; }
+				else if (mrand(&wk->rng, 2) == 0) { la = A_BOLD; lc = LEAF2; }
+				else { lc = LEAF2; }
 				break;
 			case dead:
-				if (mrand(&wk->rng, 7) == 0) { la = A_BOLD; lc = 22; }
-				else if (mrand(&wk->rng, 2) == 0) { la = A_BOLD; lc = 23; }
-				else { lc = 23; }
+				if (mrand(&wk->rng, 7) == 0) { la = A_BOLD; lc = LEAF1; }
+				else if (mrand(&wk->rng, 2) == 0) { la = A_BOLD; lc = LEAF2; }
+				else { lc = LEAF2; }
 				break;
 			default:
 				break;
@@ -2942,9 +2994,9 @@ static void drawWidenedTrunk(struct VirtualGrid *tp, WINDOW *win,
 				if (wx < 0 || wx >= ww || wy < 0 || wy >= wh) continue;
 				if (d == 0) continue;                 // centerline drawn by skeleton
 				const char *ch; short pair; attr_t at = 0;
-				if (d == -lh)      { ch = ledge; pair = 21; at = A_BOLD; }
-				else if (d == rh)  { ch = redge; pair = 21; at = A_BOLD; }
-				else               { ch = fill;  pair = 20; }
+				if (d == -lh)      { ch = ledge; pair = 121; at = A_BOLD; }
+				else if (d == rh)  { ch = redge; pair = 121; at = A_BOLD; }
+				else               { ch = fill;  pair = 120; }
 				wattron(win, at | COLOR_PAIR(pair));
 				mvwaddstr(win, wy, wx, ch);
 				wattroff(win, at | COLOR_PAIR(pair));
@@ -3232,18 +3284,27 @@ void printstdscr(void) {
 			short color_pair;
 			getcchar(&c, wch, &attrs, &color_pair, 0);
 
-			short fg;
-			short bg;
-			pair_content(color_pair, &fg, &bg);
+			// short fg;
+			// short bg;
+			// pair_content(color_pair, &fg, &bg);
+			short r;
+			short g;
+			short b;
+			color_content(color_pair, &r, &g, &b);
+			r *= 0.255;
+			g *= 0.255;
+			b *= 0.255;
 
 			// enable bold if needed
 			if(attrs & A_BOLD) printf("\033[1m");
 			else printf("\033[0m");
 
 			// enable correct color
-			if (fg == 0) printf("\033[0m");
-			else if (fg <= 7) printf("\033[3%him", fg);
-			else if (fg >= 8) printf("\033[9%him", fg - 8);
+			// if (fg == 0) printf("\033[0m");
+			if (1 == 0) printf("\033[0m");
+			// else if (fg <= 7) printf("\033[3%him", fg);
+			// else if (fg >= 8) printf("\\033[9%him", fg - 8);
+			else printf("\033[38;2;%hi;%hi;%him", r, g, b);
 
 			printf("%ls", wch);
 
@@ -3628,7 +3689,22 @@ int main(int argc, char* argv[]) {
 		}
 	} while (conf.infinite);
 
-	finish(&conf, &myCounters);
+	// finish(&conf, &myCounters);
+	
+	if (conf.printTree) {
+		finish(&conf, &myCounters);
+
+		// overlay all windows onto stdscr
+		overlay(objects.baseWin, stdscr);
+		overlay(objects.treeWin, stdscr);
+		overwrite(objects.messageBorderWin, stdscr);
+		overwrite(objects.messageWin, stdscr);
+
+		printstdscr();
+	} else {
+		wgetch(objects.treeWin);
+		finish(&conf, &myCounters);
+	}
 
 	quit(&conf, &objects, 0);
 }
